@@ -1,28 +1,34 @@
-import { useNavigate } from 'react-router-dom';
+import { useNavigate } from "react-router-dom";
 import React, { useCallback, useEffect, useState } from "react";
 import { SlScreenDesktop } from "react-icons/sl";
 import { useSocket } from "../context/SocketProvider";
 
 function Lobby() {
-    const [email,setEmail] = useState("");
-    const [roomNumber,setRoomNumber] = useState("");
-    const socket = useSocket();
-    const navigate = useNavigate();
+  const [email, setEmail] = useState("");
+  const [roomNumber, setRoomNumber] = useState("");
+  const socket = useSocket();
+  const navigate = useNavigate();
 
-    const handleSubmitForm = useCallback((e) => {
-        e.preventDefault();
-        socket.emit("join_room",{email,roomNumber});
-    },[email,roomNumber,socket])
+  const handleSubmitForm = useCallback(
+    (e) => {
+      e.preventDefault();
+      socket.emit("join_room", { email, roomNumber });
+    },
+    [email, roomNumber, socket],
+  );
 
-    const handleJoinRoom = useCallback((data) => {
-        const {email,roomNumber} = data;
-        navigate(`/room/${roomNumber}`)
-    },[]);
+  const handleJoinRoom = useCallback(
+    (data) => {
+      const { email, roomNumber } = data;
+      navigate(`/room/${roomNumber}`);
+    },
+    [navigate],
+  );
 
-    useEffect(() => {
-        socket.on("joined_room", handleJoinRoom);
-        return () => socket.off('joined_room',handleJoinRoom);
-    },[socket,handleJoinRoom]);
+  useEffect(() => {
+    socket.on("joined_room", handleJoinRoom);
+    return () => socket.off("joined_room", handleJoinRoom);
+  }, [socket, handleJoinRoom]);
 
   return (
     <div className="flex min-h-full flex-col justify-center px-6 py-12 lg:px-8">

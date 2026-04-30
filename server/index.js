@@ -1,24 +1,21 @@
-const {Server} = require('socket.io')
+const { Server } = require("socket.io");
 
-const io = new Server(8000,{
-    cors:true
+const io = new Server(8000, { cors: true });
+
+io.on("connection", (socket) => {
+  socket.on("join_room", ({ email, roomNumber }) => {
+    socket.join(roomNumber);
+    socket.to(roomNumber).emit("user_joined", { email, id: socket.id });
+    socket.emit("joined_room", { email, roomNumber });
+  });
+
+  socket.on("user_call", ({ to, offer }) =>
+    socket.to(to).emit("incomming_call", { from: socket.id, offer }),
+  );
+  socket.on("call_accepted", ({ to, ans }) =>
+    socket.to(to).emit("call_accepted", { from: socket.id, ans }),
+  );
+  socket.on("ice_candidate", ({ to, candidate }) =>
+    socket.to(to).emit("ice_candidate", { from: socket.id, candidate }),
+  );
 });
-
-const emailToSocketIdMap = new Map();
-const socketIdToEmailMap = new Map();
-
-io.on("connection",(socket) =>{
-    console.log("Socket connected",socket.id)
-    socket.on("join_room",(data) =>{
-        
-        const {email,roomNumber} = data;
-
-        emailToSocketIdMap.set(email,socket.id);
-        socketIdToEmailMap.set(socket.id,email);
-
-        io.to(roomNumber).emit("user_joined", {email, id:socket.id});
-        socket.join(roomNumber);
-
-        io.to(socket.id).emit("joined_room",data);
-    })
-})

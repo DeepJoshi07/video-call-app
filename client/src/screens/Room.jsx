@@ -1,38 +1,76 @@
-import React, { useRef } from "react";
-import { useCallback, useEffect, useState } from "react";
+import React, { useEffect, useRef, useState, useCallback } from "react";
 import { useSocket } from "../context/SocketProvider";
-import ReactPlayer from "react-player";
+import pc, { createOffer, createAnswer, setRemoteAnswer, addIceCandidate, addTracks } from "../service/peer";
 
-function Room() {
+export default function Room() {
   const socket = useSocket();
   const [remoteSocketId, setRemoteSocketId] = useState(null);
-  const [myStream, setMyStream] = useState(null);
-  // const [myStreamUrl, setMyStreamUrl] = useState(null);
-  const videoRef = useRef(null);
+  const [callStarted, setCallStarted] = useState(false);
+  const [muted, setMuted] = useState(false);
+  const localRef = useRef(null);
+  const remoteRef = useRef(null);
+  const localStream = useRef(null);
 
-  const handleUserJoined = useCallback(({ email, id }) => {
-    console.log(`Email : ${email} joined room`);
-    setRemoteSocketId(id);
+  const startMedia = useCallback(async () => {
+    if (localStream.current) return localStream.current;
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: true,
+      audio: { echoCancellation: true, noiseSuppression: true },
+    });
+    localStream.current = stream;
+    if (localRef.current) localRef.current.srcObject = stream;
+    return stream;
   }, []);
 
-  useEffect(() => {
-    socket.on("user_joined", handleUserJoined);
+  const toggleMute = useCallback(() => {
+    localStream.current?.getAudioTracks().forEach(t => t.enabled = muted);
+    setMuted(m => !m);
+  }, [muted]);
 
-    return () => socket.off("user_joined", handleUserJoined);
-  }, [socket, handleUserJoined]);
+  // peer connection events
+  useEffect(() => {
+    pc.ontrack = (ev) => { if (remoteRef.current) remoteRef.current.srcObject = ev.streams[0]; };
+    pc.onicecandidate = (ev) => {
+      if (ev.candidate && remoteSocketId)
+        socket.emit("ice_candidate", { to: remoteSocketId, candidate: ev.candidate });
+    };
+    return () => { pc.ontrack = null; pc.onicecandidate = null; };
+  }, [socket, remoteSocketId]);
+
+  // socket events
+  useEffect(() => {
+    socket.on("user_joined", ({ id }) => setRemoteSocketId(id));
+
+    socket.on("incomming_call", async ({ from, offer }) => {
+      setRemoteSocketId(from);
+      const stream = await startMedia();
+      addTracks(stream);
+      const ans = await createAnswer(offer);
+      socket.emit("call_accepted", { to: from, ans });
+      setCallStarted(true);
+    });
+
+    socket.on("call_accepted", async ({ ans }) => await setRemoteAnswer(ans));
+    socket.on("ice_candidate", async ({ candidate }) => await addIceCandidate(candidate));
+
+    return () => {
+      socket.off("user_joined");
+      socket.off("incomming_call");
+      socket.off("call_accepted");
+      socket.off("ice_candidate");
+    };
+  }, [socket, startMedia]);
+
+  // start camera on mount
+  useEffect(() => { startMedia(); }, [startMedia]);
 
   const handleCallUser = useCallback(async () => {
-    const stream = await navigator.mediaDevices.getUserMedia({ video: true });
-    //  audio: true
-    setMyStream(stream);
-    
-  }, []);
-
-  useEffect(()=>{
-    if (myStream && videoRef.current) {
-      videoRef.current.srcObject = myStream;
-    }
-  },[myStream])
+    const stream = await startMedia();
+    addTracks(stream);
+    const offer = await createOffer();
+    socket.emit("user_call", { to: remoteSocketId, offer });
+    setCallStarted(true);
+  }, [socket, remoteSocketId, startMedia]);
 
   return (
     <div className="text-white flex flex-col justify-center items-center gap-10">
@@ -40,28 +78,26 @@ function Room() {
       <p className="text-3xl">
         {remoteSocketId ? `Connected with ${remoteSocketId}` : "No one in room"}
       </p>
-      {remoteSocketId && (
-        <button
-          onClick={handleCallUser}
-          type="submit"
-          className="flex w-50 justify-center rounded-md bg-indigo-500 px-3 py-1.5 text-sm/6 font-semibold text-white hover:bg-indigo-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500"
-        >
-          Start Call
-        </button>
-      )}
-      {myStream && (
-        <video
-          ref={videoRef}
-          className="p-2 border-2 border-white border-r-2"
-          autoPlay
-          muted
-          playsInline
-          width="500"
-          height="300"
-        />
-      )}
+
+      <div className="flex gap-4">
+        {remoteSocketId && !callStarted && (
+          <button onClick={handleCallUser} type="button"
+            className="flex justify-center rounded-md bg-indigo-500 px-3 py-1.5 text-sm/6 font-semibold text-white hover:bg-indigo-400">
+            Start Call
+          </button>
+        )}
+        {callStarted && (
+          <button onClick={toggleMute} type="button"
+            className="flex justify-center rounded-md bg-red-500 px-3 py-1.5 text-sm/6 font-semibold text-white hover:bg-red-400">
+            {muted ? "Unmute" : "Mute"}
+          </button>
+        )}
+      </div>
+
+      <div className="flex justify-center border-2 border-white">
+        <video ref={localRef} autoPlay muted playsInline width="300" className="p-2 border-2 border-green-500" />
+        <video ref={remoteRef} autoPlay playsInline width="500" className="p-2 border-2 border-blue-500" />
+      </div>
     </div>
   );
 }
-
-export default Room;
