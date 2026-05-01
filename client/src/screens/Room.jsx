@@ -1,6 +1,12 @@
 import React, { useEffect, useRef, useState, useCallback } from "react";
 import { useSocket } from "../context/SocketProvider";
-import pc, { createOffer, createAnswer, setRemoteAnswer, addIceCandidate, addTracks } from "../service/peer";
+import pc, {
+  createOffer,
+  createAnswer,
+  setRemoteAnswer,
+  addIceCandidate,
+  addTracks,
+} from "../service/peer";
 
 export default function Room() {
   const socket = useSocket();
@@ -23,35 +29,50 @@ export default function Room() {
   }, []);
 
   const toggleMute = useCallback(() => {
-    localStream.current?.getAudioTracks().forEach(t => t.enabled = muted);
-    setMuted(m => !m);
+    localStream.current?.getAudioTracks().forEach((t) => (t.enabled = muted));
+    setMuted((m) => !m);
   }, [muted]);
 
   // peer connection events
   useEffect(() => {
-    pc.ontrack = (ev) => { if (remoteRef.current) remoteRef.current.srcObject = ev.streams[0]; };
+    pc.ontrack = (ev) => {
+      if (remoteRef.current) remoteRef.current.srcObject = ev.streams[0];
+    };
     pc.onicecandidate = (ev) => {
       if (ev.candidate && remoteSocketId)
-        socket.emit("ice_candidate", { to: remoteSocketId, candidate: ev.candidate });
+        socket.emit("ice_candidate", {
+          to: remoteSocketId,
+          candidate: ev.candidate,
+        });
     };
-    return () => { pc.ontrack = null; pc.onicecandidate = null; };
+    return () => {
+      pc.ontrack = null;
+      pc.onicecandidate = null;
+    };
   }, [socket, remoteSocketId]);
+
+  const handleIncommingCall = useCallback(async ({ from, offer }) => {
+    setRemoteSocketId(from);
+    const stream = await startMedia();
+    addTracks(stream);
+    const ans = await createAnswer(offer);
+    socket.emit("call_accepted", { to: from, ans });
+    setCallStarted(true);
+
+  }, [socket, startMedia]);
 
   // socket events
   useEffect(() => {
     socket.on("user_joined", ({ id }) => setRemoteSocketId(id));
 
-    socket.on("incomming_call", async ({ from, offer }) => {
-      setRemoteSocketId(from);
-      const stream = await startMedia();
-      addTracks(stream);
-      const ans = await createAnswer(offer);
-      socket.emit("call_accepted", { to: from, ans });
-      setCallStarted(true);
-    });
+    socket.on("incomming_call",handleIncommingCall );
 
     socket.on("call_accepted", async ({ ans }) => await setRemoteAnswer(ans));
-    socket.on("ice_candidate", async ({ candidate }) => await addIceCandidate(candidate));
+    socket.on(
+      "ice_candidate",
+      async ({ candidate }) => await addIceCandidate(candidate)
+      
+    );
 
     return () => {
       socket.off("user_joined");
@@ -62,7 +83,9 @@ export default function Room() {
   }, [socket, startMedia]);
 
   // start camera on mount
-  useEffect(() => { startMedia(); }, [startMedia]);
+  useEffect(() => {
+    startMedia();
+  }, [startMedia]);
 
   const handleCallUser = useCallback(async () => {
     const stream = await startMedia();
@@ -81,22 +104,42 @@ export default function Room() {
 
       <div className="flex gap-4">
         {remoteSocketId && !callStarted && (
-          <button onClick={handleCallUser} type="button"
-            className="flex justify-center rounded-md bg-indigo-500 px-3 py-1.5 text-sm/6 font-semibold text-white hover:bg-indigo-400">
+          <button
+            onClick={handleCallUser}
+            type="button"
+            className="flex justify-center rounded-md bg-indigo-500 px-3 py-1.5 text-sm/6 font-semibold text-white hover:bg-indigo-400"
+          >
             Start Call
           </button>
         )}
+        
+      </div>
+
+      <div className="flex justify-center relative border-2 rounded-xl border-white">
+        <video
+          ref={localRef}
+          autoPlay
+          muted
+          playsInline
+          width="200"
+          className="z-10 absolute bottom-2 rounded-xl left-2 border-2 border-green-500"
+        />
+        <video
+          ref={remoteRef}
+          autoPlay
+          playsInline
+          width="900"
+          className="border-2 rounded-xl border-blue-500"
+        />
         {callStarted && (
-          <button onClick={toggleMute} type="button"
-            className="flex justify-center rounded-md bg-red-500 px-3 py-1.5 text-sm/6 font-semibold text-white hover:bg-red-400">
+          <button
+            onClick={toggleMute}
+            type="button"
+            className="flex justify-center h-8 absolute bottom-2 rounded-md bg-red-500 px-3 py-1.5 text-sm/6 font-semibold text-white hover:bg-red-400"
+          >
             {muted ? "Unmute" : "Mute"}
           </button>
         )}
-      </div>
-
-      <div className="flex justify-center border-2 border-white">
-        <video ref={localRef} autoPlay muted playsInline width="300" className="p-2 border-2 border-green-500" />
-        <video ref={remoteRef} autoPlay playsInline width="500" className="p-2 border-2 border-blue-500" />
       </div>
     </div>
   );
